@@ -5,5 +5,5 @@
     "is_global": true,
     "is_wrapper": false,
     "is_ai_doc": false,
-    "memo": "One podcast episode (XML). Write {{NAV_CARDS:podcast:podcast_item:sort=new}} in an XML page with the ID podcast to list one <item> like this per page; that page is then served in place of the built-in podcast.xml. The audio URL joins {{MEDIA_URL}} and the file name. If AUDIO_FILE holds a URL (Cloud edition), remove {{MEDIA_URL}}. Change type for audio that is not MP3."
+    "memo": "One podcast episode (XML). Write {{NAV_CARDS:podcast:podcast_item:sort=new}} in an XML page with the ID podcast to list one <item> like this per page; that page is then served in place of the built-in podcast.xml. The audio URL joins {{MEDIA_URL}} and the file name. If AUDIO_FILE holds a URL (Cloud edition), remove {{MEDIA_URL}}. Change type for audio that is not MP3. For services that ask for the owner's email address, such as Spotify, write <itunes:owner> with <itunes:email> in the page's <channel>. Anyone can read the feed, so use an address that can receive spam."
 }
