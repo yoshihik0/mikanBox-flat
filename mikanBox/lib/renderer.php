@@ -398,8 +398,8 @@ class MikanBoxRenderer {
     }
 
     private function embedCss(string $html, string $cssTag, bool $hasCss): string {
-        // Comments and raw-text elements contain examples/code, not insertion points.
-        $inert = '<!--[\s\S]*?-->|<(script|style|textarea|title)\b[^>]*>[\s\S]*?</\1\s*>';
+        // Comments, raw-text elements and code examples (code, pre) are not insertion points.
+        $inert = '<!--[\s\S]*?-->|<(script|style|textarea|title|code|pre)\b[^>]*>[\s\S]*?</\1\s*>';
         $inserted = false;
         $html = preg_replace_callback('~' . $inert . '|\{\{\s*HEAD_CSS\s*\}\}~i', function($match) use (&$inserted, $cssTag) {
             if (substr($match[0], 0, 2) !== '{{') return $match[0];
@@ -436,10 +436,10 @@ class MikanBoxRenderer {
             $js = preg_replace('~</script(?=[\s/>])~i', '<\\/script', $js);
             $scripts .= "\n<script>\n" . $js . "\n</script>\n";
         }
-        // {{HEAD_JS}}: the first one outside comments and raw-text elements receives the scripts
+        // {{HEAD_JS}}: the first one outside comments, raw-text elements and code examples receives the scripts
         // (like {{HEAD_CSS}}); any others are removed, so no script runs twice.
         $inserted = false;
-        $html = preg_replace_callback('~<!--[\s\S]*?-->|<(script|style|textarea|title)\b[^>]*>[\s\S]*?</\1\s*>|\{\{\s*HEAD_JS\s*\}\}~i', function($match) use (&$inserted, $scripts) {
+        $html = preg_replace_callback('~<!--[\s\S]*?-->|<(script|style|textarea|title|code|pre)\b[^>]*>[\s\S]*?</\1\s*>|\{\{\s*HEAD_JS\s*\}\}~i', function($match) use (&$inserted, $scripts) {
             if (substr($match[0], 0, 2) !== '{{') return $match[0];
             if ($inserted) return '';
             $inserted = true;
