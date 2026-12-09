@@ -1,0 +1,9 @@
+{
+    "html": "<item>\n  <title>{{TITLE}}</title>\n  <link>{{PAGE_URL}}</link>\n  <guid>{{PAGE_URL}}</guid>\n  <description>{{DESCRIPTION}}</description>\n  <pubDate>{{UPDATE_DATE:RFC}}</pubDate>\n  <enclosure url=\"{{MEDIA_URL}}{{POST_MD::AUDIO_FILE}}\" length=\"{{POST_MD::FILE_SIZE}}\" type=\"audio/mpeg\"/>\n  <itunes:duration>{{POST_MD::DURATION}}</itunes:duration>\n  <itunes:episodeType>full</itunes:episodeType>\n  <itunes:explicit>false</itunes:explicit>\n</item>\n",
+    "css": "",
+    "js": "",
+    "is_global": true,
+    "is_wrapper": false,
+    "is_ai_doc": false,
+    "memo": "One podcast episode (XML). Write {{NAV_CARDS:podcast:podcast_item:sort=new}} in an XML page with the ID podcast to list one <item> like this per page; that page is then served in place of the built-in podcast.xml. The audio URL joins {{MEDIA_URL}} and the file name. If AUDIO_FILE holds a URL (Cloud edition), remove {{MEDIA_URL}}. Change type for audio that is not MP3."
+}

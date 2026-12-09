@@ -430,13 +430,22 @@ class MikanBoxRenderer {
     }
 
     private function embedJavaScript(string $html): string {
-        if (!$this->javascriptBuffer) return $html;
         $scripts = '';
         foreach ($this->javascriptBuffer as $js) {
             // HTML parsers recognise a closing script tag even inside a JS string.
             $js = preg_replace('~</script(?=[\s/>])~i', '<\\/script', $js);
             $scripts .= "\n<script>\n" . $js . "\n</script>\n";
         }
+        // {{HEAD_JS}}: the first one outside comments and raw-text elements receives the scripts
+        // (like {{HEAD_CSS}}); any others are removed, so no script runs twice.
+        $inserted = false;
+        $html = preg_replace_callback('~<!--[\s\S]*?-->|<(script|style|textarea|title)\b[^>]*>[\s\S]*?</\1\s*>|\{\{\s*HEAD_JS\s*\}\}~i', function($match) use (&$inserted, $scripts) {
+            if (substr($match[0], 0, 2) !== '{{') return $match[0];
+            if ($inserted) return '';
+            $inserted = true;
+            return $scripts;
+        }, $html);
+        if ($inserted || $scripts === '') return $html;
 
         // Skip comments and raw-text elements so a literal </body> in existing
         // code does not become our insertion point.
@@ -477,7 +486,7 @@ class MikanBoxRenderer {
         return preg_replace_callback('/<a\s+href="([^"]*)"/i', function($link) {
             $href = preg_replace_callback('/\x{200B}?&lt;!--MKNTG([a-zA-Z0-9+\/=]+)--&gt;\x{200B}?/u', function($tag) {
                 $original = base64_decode($tag[1], true);
-                return $original !== false && preg_match('/^\{\{\s*(?:SITE_URL|BASE_URL|PAGE_URL(?::[A-Za-z0-9_\-\/]+)?)\s*\}\}$/', $original) ? $original : $tag[0];
+                return $original !== false && preg_match('/^\{\{\s*(?:SITE_URL|BASE_URL|MEDIA_URL|PAGE_URL(?::[A-Za-z0-9_\-\/]+)?)\s*\}\}$/', $original) ? $original : $tag[0];
             }, $link[1]);
             return '<a href="' . $href . '"';
         }, $html);
@@ -567,6 +576,7 @@ class MikanBoxRenderer {
 
             'SITE_URL' => $url($siteUrl),
             'BASE_URL' => $url($siteUrl), // Backward compatibility
+            'MEDIA_URL' => $url($this->getMediaBaseUrl()),
             'UPDATE_DATE' => $value(substr($pageData['updated_at'] ?? date('Y-m-d H:i:s'), 0, 10)),
         ];
 
@@ -612,7 +622,7 @@ class MikanBoxRenderer {
             return $this->escapeUrl($this->pageUrlTag($m[1]));
         }, $text);
 
-        // UPDATE_DATE with format: JP = 年月日, SLASH = /区切り
+        // UPDATE_DATE with format: JP = 年月日, SLASH = /区切り, RFC = RFC 822 (feeds)
         $rawDate = $pageData['updated_at'] ?? date('Y-m-d H:i:s');
         $text = preg_replace_callback('/\{\{\s*UPDATE_DATE:([A-Z]+)\s*\}\}/', function($m) use ($rawDate) {
             return $this->escapeValue($this->formatDate($rawDate, $m[1]));
@@ -631,6 +641,7 @@ class MikanBoxRenderer {
         if ($ts === false) return $dateStr;
         if ($format === 'JP')    return date('Y', $ts) . '年' . (int)date('n', $ts) . '月' . (int)date('j', $ts) . '日';
         if ($format === 'SLASH') return date('Y', $ts) . '/' . (int)date('n', $ts) . '/' . (int)date('j', $ts);
+        if ($format === 'RFC')   return date('r', $ts);   // RFC 822, for RSS and podcast feeds
         return date('Y-m-d', $ts);
     }
 
@@ -1332,16 +1343,16 @@ class MikanBoxRenderer {
                 $link, $imgHtml, $title, ($desc ? '<p class="nav-card-desc">' . $desc . '</p>' : ''));
         }
         $itemHtml = str_replace(
-            ['{{TITLE}}', '{{DESCRIPTION}}', '{{LINK}}', '{{OGP_IMAGE}}', '{{PAGE_URL}}', '{{UPDATE_DATE}}', '{{IS_ACTIVE}}'],
-            [$title, $desc, $link, $img, $link, $updateDate, $isActive],
+            ['{{TITLE}}', '{{DESCRIPTION}}', '{{LINK}}', '{{OGP_IMAGE}}', '{{PAGE_URL}}', '{{UPDATE_DATE}}', '{{IS_ACTIVE}}', '{{MEDIA_URL}}'],
+            [$title, $desc, $link, $img, $link, $updateDate, $isActive, $isHtml ? $this->getMediaBaseUrl() : $this->escapeUrl($this->getMediaBaseUrl())],
             $customTemplate
         );
         $itemHtml = preg_replace_callback('/\{\{\s*CATEGORY(?::\s*(all)\s*)?\}\}/', function($m) use ($postInfo) {
             return $this->formatCategories($postInfo['category'] ?? '', !empty($m[1]));
         }, $itemHtml);
         $rawDate = $postInfo['updated_at'] ?? date('Y-m-d H:i:s');
-        $itemHtml = preg_replace_callback('/\{\{UPDATE_DATE:([A-Z]+)\}\}/', function($m) use ($rawDate) {
-            return $this->formatDate($rawDate, $m[1]);
+        $itemHtml = preg_replace_callback('/\{\{UPDATE_DATE:([A-Z]+)\}\}/', function($m) use ($rawDate, $esc) {
+            return $esc($this->formatDate($rawDate, $m[1]));
         }, $itemHtml);
         $itemHtml = preg_replace_callback('/\{\{IS_NEW:(\d+)\}\}/', function($m) use ($rawDate) {
             return $this->isNew($rawDate, (int)$m[1]) ? 'new' : '';
@@ -1649,7 +1660,7 @@ class MikanBoxRenderer {
 
     /** Functions and decoration that mean nothing outside an HTML page. */
     private function removeFunctionalTags($text) {
-        return preg_replace('/\{\{\s*(?:AI_QUESTION(?::[^}]*)?|SEARCH_RESULTS(?::[^}]*)?|CONTENT|HEAD_CSS|IS_ACTIVE)\s*\}\}/u', '', $text);
+        return preg_replace('/\{\{\s*(?:AI_QUESTION(?::[^}]*)?|SEARCH_RESULTS(?::[^}]*)?|CONTENT|HEAD_CSS|HEAD_JS|IS_ACTIVE)\s*\}\}/u', '', $text);
     }
 
     /** In data pages, a component is inserted as plain text (no scope wrapper, CSS or JS). */

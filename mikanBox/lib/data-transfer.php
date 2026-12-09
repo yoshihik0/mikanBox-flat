@@ -106,10 +106,10 @@ function mikanBoxTransferMediaFilter(?array $filter, array $names): array {
 /** Find literal local media references without resolving links to other pages. */
 function mikanBoxTransferCollectMedia(string $text, array &$used, bool $script = false): void {
     preg_match_all(<<<'REGEX'
-~(?:\b(?:src|poster)\s*=\s*|<link\b[^>]*?\bhref\s*=\s*|\burl\(\s*|!\[[^\]\n]*\]\(\s*)["']?([^\s"'<>\)]+)|\{\{\s*(?:IMAGE|AUDIO|VIDEO):\s*([^}\s]+)\s*\}\}~i
+~(?:\b(?:src|poster)\s*=\s*|<link\b[^>]*?\bhref\s*=\s*|\burl\(\s*|!\[[^\]\n]*\]\(\s*)["']?([^\s"'<>\)]+)|\{\{\s*(?:IMAGE|AUDIO|VIDEO):\s*([^}\s]+)\s*\}\}|\{\{\s*MEDIA_URL\s*\}\}([A-Za-z0-9_.-]+)~i
 REGEX, $text, $matches, PREG_SET_ORDER | PREG_UNMATCHED_AS_NULL);
     foreach ($matches as $match) {
-        mikanBoxTransferMediaReference($match[1] ?? $match[2], $used);
+        mikanBoxTransferMediaReference($match[1] ?? $match[2] ?? $match[3], $used);
     }
     if ($script) {
         $bases = '(?:\{\{\s*(?:SITE_URL|BASE_URL)\s*\}\}/|(?:\.{1,2}/)*|/)media/';

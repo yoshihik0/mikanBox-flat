@@ -1333,7 +1333,9 @@ label .ssg-mode-hint { font-weight: 400; }
 .hint-grid-narrow { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
 .hint-grid-md3    { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .hint-grid-md4    { grid-template-columns: 2fr 2fr 2.5fr 2fr; gap: 12px; }
-.hint-grid-tag    { grid-template-columns: 3fr 3.5fr 3.5fr; gap: 16px; }
+.hint-grid-tag    { grid-template-columns: minmax(0, 3fr) minmax(0, 3.5fr) minmax(0, 3.5fr); gap: 16px; }
+/* Tag guide: a long tag wraps (at a <wbr> after a colon first) instead of widening its column past the screen. */
+.hint-accordion .hint-grid-tag .hint-list code { white-space: normal; overflow-wrap: anywhere; }
 
 @media (max-width: 900px) {
     .hint-grid-md4,

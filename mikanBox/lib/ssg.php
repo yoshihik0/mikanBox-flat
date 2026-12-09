@@ -577,7 +577,7 @@ class MikanBoxSSG {
         if (mikanBoxFormatHasMarkdown($format)) $extensions[] = 'md';
         if (mikanBoxIsDataFormat($format)) $extensions[] = $format;
         foreach ($extensions as $extension) {
-            if (in_array(strtolower($pageId . '.' . $extension), ['sitemap.xml', 'rss.xml', 'podcast.xml'], true)) continue;
+            if (in_array(strtolower($pageId . '.' . $extension), ['sitemap.xml', 'rss.xml'], true)) continue;
             $file = $this->outputDir . '/' . $pageId . '.' . $extension;
             if ($this->removeFile($file)) $count++;
         }

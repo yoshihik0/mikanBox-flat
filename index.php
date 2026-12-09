@@ -173,7 +173,8 @@ if ($pageId === 'rss.xml') {
     if (ob_get_length()) ob_clean();
     echo $xml; exit;
 }
-if ($pageId === 'podcast.xml') {
+// A public XML page "podcast" takes /podcast.xml over (served below as a data page).
+if ($pageId === 'podcast.xml' && !mikanBoxPodcastFeedIsPage()) {
     header('Content-Type: application/rss+xml; charset=utf-8');
     $xml = generatePodcastXml($GLOBALS['mikanbox_settings']);
     if (ob_get_length()) ob_clean();

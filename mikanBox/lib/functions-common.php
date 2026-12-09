@@ -959,7 +959,8 @@ function mikanBoxValidatePageSave($id, $oldId, array $data, array $settings): ?s
     }
     if (mikanBoxIsErrorPage($id) && $format !== 'html') return t('err_output_format_404');
     $extension = mikanBoxFormatExtension($format);
-    if ($extension !== null && in_array(strtolower($id . '.' . $extension), ['sitemap.xml', 'rss.xml', 'podcast.xml'], true)) {
+    // podcast.xml is not reserved: a public XML page "podcast" replaces the built-in podcast feed.
+    if ($extension !== null && in_array(strtolower($id . '.' . $extension), ['sitemap.xml', 'rss.xml'], true)) {
         return t('err_output_format_reserved', $id . '.' . $extension);
     }
     return null;
@@ -1198,6 +1199,13 @@ function mikanBoxMediaRelativeUrl(string $url): ?string {
 
 function mikanBoxMediaDirectory(): string {
     return $GLOBALS['mikanbox_media_directory'] ?? MEDIA_DIR;
+}
+
+/** A public XML page with the ID "podcast" is served at /podcast.xml in place of the built-in feed. */
+function mikanBoxPodcastFeedIsPage(): bool {
+    $data = loadData(POSTS_DIR, 'podcast');
+    return is_array($data) && mikanBoxPageOutputFormat($data) === 'xml'
+        && in_array($data['status'] ?? '', ['public_dynamic', 'public_static'], true);
 }
 
 function generatePodcastXml($settings) {

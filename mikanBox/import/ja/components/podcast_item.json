@@ -1,0 +1,9 @@
+{
+    "html": "<item>\n  <title>{{TITLE}}</title>\n  <link>{{PAGE_URL}}</link>\n  <guid>{{PAGE_URL}}</guid>\n  <description>{{DESCRIPTION}}</description>\n  <pubDate>{{UPDATE_DATE:RFC}}</pubDate>\n  <enclosure url=\"{{MEDIA_URL}}{{POST_MD::AUDIO_FILE}}\" length=\"{{POST_MD::FILE_SIZE}}\" type=\"audio/mpeg\"/>\n  <itunes:duration>{{POST_MD::DURATION}}</itunes:duration>\n  <itunes:episodeType>full</itunes:episodeType>\n  <itunes:explicit>false</itunes:explicit>\n</item>\n",
+    "css": "",
+    "js": "",
+    "is_global": true,
+    "is_wrapper": false,
+    "is_ai_doc": false,
+    "memo": "ポッドキャストのエピソード1件分（XML）です。IDが podcast のXMLページに {{NAV_CARDS:podcast:podcast_item:sort=new}} と書くと、ページごとにこの形の <item> を並べ、組み込みの podcast.xml の代わりに配信します。音声のURLは {{MEDIA_URL}} とファイル名を組み合わせて作ります。AUDIO_FILE にURLを書いている場合（Cloud版）は {{MEDIA_URL}} を消します。MP3でない音声は type を変えます。"
+}
