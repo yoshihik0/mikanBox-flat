@@ -56,7 +56,7 @@ with tempfile.TemporaryDirectory(prefix='mikanbox-visual-test-') as tmp:
     shutil.copy2(PROJECT / 'index.php', site / 'index.php')
     shutil.copytree(PROJECT / 'mikanBox', site / 'mikanBox', ignore=shutil.ignore_patterns('.DS_Store', 'docs'))
     password = secrets.token_hex(16)
-    SQLITE = (PROJECT / 'mikanBox/lib/device-auth.php').exists()      # 端末認証があるのがSQLite版
+    SQLITE = (PROJECT / 'mikanBox/views/device-accounts.php').exists()      # 端末認証があるのがSQLite版
     if not SQLITE:
         php(site, 'saveSettings(["password_hash"=>password_hash(' + json.dumps(password) + ',PASSWORD_DEFAULT)]);')
     with socket.socket() as s:

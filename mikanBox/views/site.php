@@ -120,37 +120,9 @@
     <!-- 6. Site Settings Section -->
 <?php require __DIR__ . '/site-sections/site-settings.php'; ?>
 
-    <!-- 7. Password Section -->
-    <div id="password">
-        <div class="section-container section-tight">
-            <details class="section-accordion">
-                <summary class="header section-header accordion-summary">
-                    <h2 class="accordion-title">
-                        <?= t('label_change_password') ?> <span class="accordion-arrow">▼</span>
-                    </h2>
-                </summary>
-                <div class="editor-container editor-container-sub">
-                <div class="panel-card">
-                    <form method="post">
-                        <?php require __DIR__ . '/site-sections/password-account.php'; ?>
-                        <input type="hidden" name="save_action" value="save_settings">
-                        <?= csrfField() ?>
-                        <div class="form-group">
-                            <label><?= t('label_current_password') ?></label>
-                            <input type="password" required name="current_password" autocomplete="current-password" style="max-width:300px;">
-                        </div>
-                        <div class="form-group">
-                            <label><?= t('admin_new_password') ?></label>
-                            <input type="password" required minlength="7" name="new_password" autocomplete="new-password" style="max-width:300px;">
-                        </div>
-                        <button type="submit" class="btn btn-blue btn-small"><?= getIcon('save') ?> <?= t('btn_save') ?></button>
-                    </form>
-                </div>
-                </div>
-            </details>
-        </div>
-    </div>
-    <!-- MCP API keys: after the devices and users (SQLite) or the password (flat) -->
+    <!-- 7. Sign-in method: password or registered devices -->
+<?php require __DIR__ . '/auth-section.php'; ?>
+    <!-- MCP API keys: after the devices and users (SQLite) or the sign-in method (flat) -->
 <?php require __DIR__ . '/site-sections/mcp-key.php'; ?>
 
     <div class="section-end-gap" aria-hidden="true"></div>

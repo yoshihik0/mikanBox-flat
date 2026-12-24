@@ -48,8 +48,46 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && ($_GET['action'] ?? '') === 'session
 $settings = file_exists(SETTINGS_FILE) ? json_decode(file_get_contents(SETTINGS_FILE), true) : [];
 // Pass reference as a global variable (Fix #8)
 $GLOBALS['mikanbox_settings'] = &$settings;
+if (mikanBoxDeviceApplyDeadline($settings) && saveSettings($settings)) {
+    try { mikanBoxDeviceEndMigration(); } catch (RuntimeException $error) {}
+}
 $passwordHash = $settings['password_hash'] ?? '';
+$migrateUntil = mikanBoxDeviceMigrationUntil((string)$passwordHash); // moving to devices: both work
+$deviceMode = mikanBoxDeviceMode($settings);             // registered devices instead of a password
+$isInitialSetup = empty($passwordHash) && !$deviceMode;  // neither is set up yet
 $loginError = ''; // Initialize loginError
+
+/** Defaults and .htaccess for a site that is being set up (or set up again after a hand-over). */
+function mikanBoxFlatSetupDefaults(array &$settings): void {
+    if (!empty($settings)) return;
+    $settings = [
+        'site_name'   => '🍊mikanBox flat',
+        'description' => '',
+        'keywords'    => '',
+        'memo'        => 'Welcome to 🍊mikanBox flat!',
+        'system_lang' => '',
+        'ssg_structure' => 'directory',
+        'ssg_server_structure' => 'directory',
+        'ssg_export_structure' => 'file',
+        'external_markdown_enabled' => false
+    ];
+}
+function mikanBoxFlatSetupHtaccess(): void {
+    // 初回セットアップ時に .htaccess が未生成であれば自動作成
+    $siteRoot = dirname(CORE_DIR);
+    $htaccessPath = $siteRoot . '/.htaccess';
+    if (!file_exists($htaccessPath)) {
+        $htaccessContent = "DirectoryIndex index.php\n\n<IfModule mod_rewrite.c>\n    RewriteEngine On\n    RewriteCond %{REQUEST_FILENAME} -f [OR]\n    RewriteCond %{REQUEST_FILENAME} -d\n    RewriteRule ^ - [L]\n    RewriteRule ^ index.php [L,QSA]\n</IfModule>\n";
+        @file_put_contents($htaccessPath, $htaccessContent . "\n" . mikanBoxHtaccessCharsetBlock());
+    }
+    mikanBoxEnsureSiteHtaccessCharset($siteRoot); // static .md/.txt/.csv as UTF-8 (appended once, existing lines kept)
+}
+/** Recovery and first device setup retire MCP keys left from before, as a new password does. */
+function mikanBoxFlatRetireMcpKeys(array &$settings): bool {
+    if (empty($settings['mcp_api_key'])) return false;
+    $settings['mcp_api_key'] = '';
+    return true;
+}
 
 // Logout: a POST from the admin screen's own form with its CSRF token, so another site cannot sign
 // the admin out. The redirect always goes to this file by its fixed name (never PATH_INFO).
@@ -70,7 +108,7 @@ if (($_GET['action'] ?? '') === 'logout') {
 // --- Login / Initial Setup Process ---
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['login_action'])) {
     mikanBoxScalarPost();
-    if ($_POST['login_action'] === 'set_initial_password' && empty($passwordHash)) {
+    if ($_POST['login_action'] === 'set_initial_password' && $isInitialSetup) {
         // Initial password setup
         $pass = $_POST['new_password'] ?? '';
         $setupRateId = getClientIp() . '|setup';
@@ -89,35 +127,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['login_action'])) {
         } elseif (strlen($pass) < 7) {
             $loginError = t('err_password_chars');
         } else {
-            // Populate defaults on first-time setup
-            if (empty($settings)) {
-                $settings = [
-                    'site_name'   => '🍊mikanBox flat',
-                    'description' => '',
-                    'keywords'    => '',
-                    'memo'        => 'Welcome to 🍊mikanBox flat!',
-                    'system_lang' => '',
-                    'ssg_structure' => 'directory',
-                    'ssg_server_structure' => 'directory',
-                    'ssg_export_structure' => 'file',
-                            'external_markdown_enabled' => false
-                ];
-            }
+            mikanBoxFlatSetupDefaults($settings);
             $settings['password_hash'] = password_hash($pass, PASSWORD_DEFAULT);
             // Setting the password again after password_hash was emptied (recovery, hand-over) also
             // retires the MCP key, as recovery does in the SQLite edition. A fresh install has none.
-            $mcpKeyRetired = !empty($settings['mcp_api_key']);
-            if ($mcpKeyRetired) $settings['mcp_api_key'] = '';
+            $mcpKeyRetired = mikanBoxFlatRetireMcpKeys($settings);
             if (saveSettings($settings)) {
                 if ($mcpKeyRetired) mikanBoxAudit('recovery');
-                // 初回セットアップ時に .htaccess が未生成であれば自動作成
-                $siteRoot = dirname(CORE_DIR);
-                $htaccessPath = $siteRoot . '/.htaccess';
-                if (!file_exists($htaccessPath)) {
-                    $htaccessContent = "DirectoryIndex index.php\n\n<IfModule mod_rewrite.c>\n    RewriteEngine On\n    RewriteCond %{REQUEST_FILENAME} -f [OR]\n    RewriteCond %{REQUEST_FILENAME} -d\n    RewriteRule ^ - [L]\n    RewriteRule ^ index.php [L,QSA]\n</IfModule>\n";
-                    @file_put_contents($htaccessPath, $htaccessContent . "\n" . mikanBoxHtaccessCharsetBlock());
-                }
-                mikanBoxEnsureSiteHtaccessCharset($siteRoot); // static .md/.txt/.csv as UTF-8 (appended once, existing lines kept)
+                mikanBoxDeviceDisable();   // devices from an earlier device sign-in do not survive
+                mikanBoxFlatSetupHtaccess();
                 if ($setupNeedsToken) mikanBoxSetupTokenReset();
                 clearLoginAttempts($setupRateId);
                 if (!mikanBoxEnsureSession()) throw new RuntimeException('Unable to start mikanBox session');   // the first session file is created here
@@ -140,21 +158,75 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['login_action'])) {
             $loginError = t('err_rate_limited', (int)ceil($loginWait / 60));   // counted before the password is checked
         } elseif (password_verify($_POST['password'] ?? '', $passwordHash)) {
             clearLoginAttempts($rateLimitId);
+            // A password in settings.json wins over an older device list (a site copied over another),
+            // unless this site is in the middle of moving from that password to devices.
+            if (!$migrateUntil) { try { mikanBoxDeviceDisable(); } catch (RuntimeException $error) {} }
             if (!mikanBoxEnsureSession()) throw new RuntimeException('Unable to start mikanBox session');   // the first session file is created here
             mikanBoxRenewAuthentication();
             $_SESSION['admin_logged_in'] = true;
             $_SESSION['mikanbox_password_fingerprint'] = hash('sha256', $settings['password_hash']);
+            unset($_SESSION['mikanbox_by_device']);
             header('Location: ' . basename(__FILE__));
             exit;
         } else {
             recordLoginFailure($rateLimitId);
             $loginError = t('err_wrong_password');
         }
+    } elseif (in_array($_POST['login_action'], ['setup_device', 'claim', 'recover'], true)) {
+        // Device sign-in: choose it at first setup, add this browser with a code, or recover.
+        $action = $_POST['login_action'];
+        $rateLimitId = getClientIp() . '|device';
+        $lockedRemain = checkLoginRateLimit($rateLimitId);
+        $deviceName = trim((string)($_POST['device_name'] ?? ''));
+        $localSetup = $action === 'setup_device' && mikanBoxIsLocalRequest(); // this computer itself: no token
+        // Choosing device sign-in asks for no name; adding and recovering do.
+        if ($action === 'setup_device') $deviceName = mikanBoxDeviceAutoName();
+        if ($action === 'setup_device' ? !$isInitialSetup : !$deviceMode) {
+            // Not offered in this state: show the sign-in screen again.
+        } elseif (!mikanBoxPreAuthCsrfVerify($_POST['csrf_token'] ?? '')) {
+            $loginError = t('err_csrf');
+        } elseif ($lockedRemain > 0) {
+            $loginError = t('err_rate_limited', (int)ceil($lockedRemain / 60));
+        } elseif ($deviceName === '') {
+            $loginError = t('err_device_name_required');
+        } elseif (!$localSetup && ($wait = mikanBoxLoginAttemptStart($rateLimitId)) > 0) {
+            $loginError = t('err_rate_limited', (int)ceil($wait / 60));   // counted before the token or code is checked
+        } else {
+            try {
+                if ($action === 'claim') {
+                    $done = mikanBoxDeviceClaimCode((string)($_POST['code'] ?? ''), $deviceName);
+                    if (!$done) $loginError = t('err_device_code_invalid');
+                } elseif ($localSetup) {
+                    mikanBoxDeviceEnable($deviceName);
+                    $done = true;
+                } else {
+                    $done = mikanBoxDeviceRecover((string)($_POST['setup_token'] ?? ''), $deviceName);
+                    if (!$done) $loginError = t('err_setup_token_invalid');
+                }
+                if (!$done) {
+                    recordLoginFailure($rateLimitId);
+                } else {
+                    clearLoginAttempts($rateLimitId);
+                    if ($action !== 'claim') {
+                        if ($isInitialSetup) mikanBoxFlatSetupDefaults($settings);
+                        $mcpKeyRetired = mikanBoxFlatRetireMcpKeys($settings);
+                        if (($isInitialSetup || $mcpKeyRetired) && !saveSettings($settings)) throw new RuntimeException(t('err_save_failed'));
+                        if ($mcpKeyRetired || $action === 'recover') mikanBoxAudit('recovery');
+                        if ($isInitialSetup) mikanBoxFlatSetupHtaccess();
+                    }
+                    mikanBoxDeviceSignIn();
+                    header('Location: ' . basename(__FILE__));
+                    exit;
+                }
+            } catch (RuntimeException $error) {
+                $loginError = $error->getMessage();
+            }
+        }
     }
 }
 
 // An ajax action from a browser that is no longer signed in gets JSON (401), never the login page.
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_request']) && (empty($passwordHash) || !$isLoggedIn)) {
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_request']) && ($isInitialSetup || !$isLoggedIn)) {
     if (ob_get_length()) ob_clean();
     http_response_code(401);
     header('Content-Type: application/json; charset=utf-8');
@@ -163,60 +235,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_request']) && (e
     exit;
 }
 
-// Show login screen if not logged in
-if (empty($passwordHash) || !$isLoggedIn) {
+// Show the sign-in screen if not signed in
+if ($isInitialSetup || !$isLoggedIn) {
     if (ob_get_length()) ob_clean();
-?>
-<!DOCTYPE html>
-<html lang="<?= getSystemLanguage() ?>">
-<head>
-    <meta charset="UTF-8">
-    <title><?= mikanBoxAdminTitle($settings ?? [], t('admin_login')) ?></title>
-    <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0&display=block" rel="stylesheet">
-    <link rel="stylesheet" href="admin.css?v=<?= $installedVersion ?>">
-</head>
-<body class="login-body">
-    <div class="login-box">
-        <div class="login-title"><span>🍊</span><span>mikanBox flat</span></div>
-        <?php if(!empty($loginError)) echo "<div class='error'>{$loginError}</div>"; ?>
-        <?php if (empty($passwordHash)): ?>
-            <?php
-            $setupLocal = mikanBoxIsLocalRequest();
-            $setupState = $setupLocal ? 'ready' : mikanBoxSetupTokenState();
-            if (!$setupLocal) mikanBoxSetupTokenEnsureFolder();
-            ?>
-            <p><strong><?= t('hint_initial_setup') ?></strong></p>
-            <?php if ($setupState === 'ready'): ?>
-            <p><?= $setupLocal ? t('hint_setup_msg') : t('hint_setup_msg_token') ?></p>
-            <form method="post">
-                <?= mikanBoxPreAuthCsrfField() ?>
-                <?php require __DIR__ . '/views/site-sections/password-account.php'; ?>
-                <input type="hidden" name="login_action" value="set_initial_password">
-                <?php if (!$setupLocal): ?>
-                <input type="password" name="setup_token" autocomplete="off" placeholder="<?= t('device_label_setup_token') ?>" required autofocus>
-                <?php endif; ?>
-                <input type="password" name="new_password" autocomplete="new-password" minlength="7" placeholder="<?= t('admin_new_password') ?>" required <?= $setupLocal ? 'autofocus' : '' ?>>
-                <button type="submit"><?= t('btn_set_password') ?></button>
-            </form>
-            <?php else: ?>
-            <div class="error"><?= $setupState === 'weak' ? t('device_token_weak', MIKANBOX_SETUP_TOKEN_MIN_LENGTH) : t('flat_token_missing') ?></div>
-            <?php endif; ?>
-        <?php else: ?>
-            <form method="post">
-                <?php require __DIR__ . '/views/site-sections/password-account.php'; ?>
-                <input type="hidden" name="login_action" value="login">
-                <input type="password" name="password" autocomplete="current-password" placeholder="<?= t('admin_password') ?>" required autofocus>
-                <button type="submit"><?= t('btn_login') ?></button>
-            </form>
-        <?php endif; ?>
-            <p class="login-hint">
-                <?= t('admin_forgot_password_flat') ?><br>
-                <?= t('admin_forgot_password_hint_flat') ?>
-            </p>
-    </div>
-</body>
-</html>
-<?php
+    require __DIR__ . '/views/login.php';
     exit;
 }
 
@@ -260,6 +282,21 @@ $lastSsgRelPath = '../' . (($ssgDir !== '') ? rtrim($ssgDir, '/') . '/' : '');
 $editId = $_GET['edit'] ?? null;
 $message = $_SESSION['admin_message'] ?? '';
 unset($_SESSION['admin_message']);
+
+// A device added by someone else since this one last looked is worth a second look.
+if ($deviceMode && $_SERVER['REQUEST_METHOD'] === 'GET' && !isset($_GET['ajax_users']) && ($currentDevice = mikanBoxCurrentDevice())) {
+    $unseenDevices = mikanBoxDeviceUnseen($currentDevice);
+    // A banner, not a toast: it is marked seen once shown, so it must not fade away unread.
+    if ($unseenDevices) $deviceNotice = t('auth_new_notice', implode(', ', array_map(static fn($d) => $d['name'], $unseenDevices)));
+}
+if ($migrateUntil && $_SERVER['REQUEST_METHOD'] === 'GET' && !isset($_GET['ajax_users'])) {
+    $currentDevice = mikanBoxCurrentDevice();
+    if (!$currentDevice) {
+        $deviceNotice = t('auth_migrate_banner', date('Y-m-d H:i', $migrateUntil));
+    } elseif ($unseenDevices = mikanBoxDeviceUnseen($currentDevice)) {
+        $deviceNotice = t('auth_new_notice', implode(', ', array_map(static fn($d) => $d['name'], $unseenDevices)));
+    }
+}
 
 // --- Save / Action Processing (with CSRF verification) ---
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_action'])) {
@@ -703,11 +740,136 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_action'])) {
         }
         
         if (saveSettings($settings)) {
-            $_SESSION['mikanbox_password_fingerprint'] = hash('sha256', $settings['password_hash']);
+            if (!$deviceMode) $_SESSION['mikanbox_password_fingerprint'] = hash('sha256', $settings['password_hash']);
             $message = t('msg_update_success');
         } else {
             $message = t('err_save_failed');
         }
+    }
+    elseif ($_POST['save_action'] === 'switch_to_device') {
+        // Password → device sign-in: this browser becomes the first device. The password keeps
+        // working while the other devices are registered, until finished or the deadline.
+        $rateLimitId = getClientIp() . '|login';
+        $ok = false;
+        if ($deviceMode || $migrateUntil) {
+            $message = t('err_session_error');
+        } elseif (($wait = mikanBoxLoginAttemptStart($rateLimitId)) > 0) {
+            $message = t('err_rate_limited', (int)ceil($wait / 60));
+        } elseif (!password_verify((string)($_POST['current_password'] ?? ''), $passwordHash)) {
+            recordLoginFailure($rateLimitId);
+            $message = t('err_current_password');
+        } else {
+            clearLoginAttempts($rateLimitId);
+            try {
+                mikanBoxDeviceEnable(mikanBoxDeviceAutoName(), (string)$passwordHash);
+                $message = t('msg_auth_migrate_started');
+                $ok = true;
+            } catch (RuntimeException $error) {
+                $message = $error->getMessage();
+            }
+        }
+        mikanBoxAdminDone('admin.php?view=site#password', $message, [], $ok);
+    }
+    elseif (in_array($_POST['save_action'], ['register_device', 'finish_migration', 'cancel_migration'], true)) {
+        $action = $_POST['save_action'];
+        $currentDevice = $migrateUntil ? mikanBoxCurrentDevice() : null;
+        $ok = false;
+        $previous = $settings;
+        $message = t('err_session_error');
+        try {
+            if (!$migrateUntil) {
+                // nothing to do
+            } elseif ($action === 'register_device' && !$currentDevice) {
+                $ok = mikanBoxDeviceRegisterHere(mikanBoxDeviceAutoName());
+                if ($ok) $message = t('msg_auth_device_registered');
+            } elseif ($action === 'finish_migration' && $currentDevice) {
+                // Only from a registered browser: it is the one that stays signed in.
+                $settings['password_hash'] = '';
+                if (saveSettings($settings)) {
+                    $ok = true;
+                    mikanBoxDeviceEndMigration();
+                    unset($_SESSION['mikanbox_password_fingerprint'], $_SESSION['mikanbox_by_device']);
+                    $message = t('msg_auth_switched_device');
+                } else {
+                    $settings = $previous;
+                    $message = t('err_save_failed');
+                }
+            } elseif ($action === 'cancel_migration') {
+                mikanBoxDeviceDisable();
+                mikanBoxDeviceClearCookie();
+                $_SESSION['mikanbox_password_fingerprint'] = hash('sha256', $settings['password_hash']);
+                unset($_SESSION['mikanbox_by_device']);
+                $ok = true;
+                $message = t('msg_auth_migrate_cancelled');
+            }
+        } catch (RuntimeException $error) {
+            $message = $error->getMessage();
+        }
+        mikanBoxAdminDone('admin.php?view=site#password', $message, [], $ok);
+    }
+    elseif ($_POST['save_action'] === 'switch_to_password') {
+        // Device sign-in → password. A device that may not stop others may not do this either:
+        // it removes every device.
+        $currentDevice = $deviceMode ? mikanBoxCurrentDevice() : null;
+        $pass = (string)($_POST['new_password'] ?? '');
+        $ok = false;
+        $previous = $settings;
+        if (!$currentDevice) {
+            $message = t('err_session_error');
+        } elseif (mikanBoxDeviceOnProbation($currentDevice)) {
+            $message = t('err_device_probation', MIKANBOX_DEVICE_PROBATION_DAYS);
+        } elseif (strlen($pass) < 7) {
+            $message = t('err_password_chars');
+        } else {
+            $settings['password_hash'] = password_hash($pass, PASSWORD_DEFAULT);
+            if (saveSettings($settings)) {
+                $_SESSION['mikanbox_password_fingerprint'] = hash('sha256', $settings['password_hash']);
+                try { mikanBoxDeviceDisable(); } catch (RuntimeException $error) { /* the password wins anyway */ }
+                mikanBoxDeviceClearCookie();
+                $ok = true;
+            } else {
+                $settings = $previous;
+            }
+            $message = $ok ? t('msg_auth_switched_password') : t('err_save_failed');
+        }
+        mikanBoxAdminDone('admin.php?view=site#password', $message, [], $ok);
+    }
+    elseif (in_array($_POST['save_action'], ['device_code_create', 'device_code_cancel', 'device_revoke', 'device_expiry'], true)) {
+        $action = $_POST['save_action'];
+        $currentDevice = ($deviceMode || $migrateUntil) ? mikanBoxCurrentDevice() : null;
+        $ok = false;
+        if (!$currentDevice) {
+            $message = t('err_session_error');
+        } else {
+            try {
+                if ($action === 'device_code_create') {
+                    // Shown once, in the section itself: a toast would vanish before it could be copied.
+                    $_SESSION['device_code_flash'] = ['code' => mikanBoxDeviceIssueCode($currentDevice), 'invite' => false];
+                    $message = t('msg_device_code_issued');
+                } elseif ($action === 'device_code_cancel') {
+                    mikanBoxDeviceCancelCode((string)($_POST['code_hash'] ?? ''));
+                    $message = t('msg_device_code_cancelled');
+                } elseif ($action === 'device_revoke') {
+                    $deviceId = (string)($_POST['device_id'] ?? '');
+                    mikanBoxDeviceRevoke($currentDevice, $deviceId);
+                    if ($deviceId === $currentDevice['id']) {
+                        // Signing this browser out changes what the screen is: the one place that reloads.
+                        mikanBoxDeviceClearCookie();
+                        mikanBoxClearAuthentication();
+                        mikanBoxRenewAuthentication();
+                        mikanBoxAdminDone(basename(__FILE__), '', ['redirect' => basename(__FILE__)]);
+                    }
+                    $message = t('msg_device_stopped');
+                } else {
+                    if (!mikanBoxDeviceSetExpiryDays((int)($_POST['days'] ?? 0))) throw new RuntimeException(t('err_save_failed'));
+                    $message = t('msg_device_expiry_saved');
+                }
+                $ok = true;
+            } catch (RuntimeException $error) {
+                $message = $error->getMessage();
+            }
+        }
+        mikanBoxAdminDone('admin.php?view=site#password', $message, [], $ok);
     }
     elseif ($_POST['save_action'] === 'add_category') {
         $newCat = trim($_POST['category'] ?? '');
@@ -1235,9 +1397,12 @@ function getIcon($name) {
     <!-- ==============================================
          Main Unified View (All sections via includes)
          ============================================== -->
+    <?php if (!empty($deviceNotice)): ?>
+    <div class="error" role="alert" style="margin: 0 0 16px;"><?= htmlspecialchars($deviceNotice, ENT_QUOTES, 'UTF-8') ?></div>
+    <?php endif; ?>
     <div class="page-top-links">
         <a href="<?= $lastSsgRelPath ?>" target="_blank"><?= t('admin_view_site') ?></a>
-        <?php if (getenv('MIKANBOX_DESKTOP_READY') === false): ?><form method="post" action="<?= htmlspecialchars(basename(__FILE__), ENT_QUOTES, 'UTF-8') ?>" style="display:inline;margin:0;"><input type="hidden" name="logout_action" value="1"><input type="hidden" name="csrf_token" value="<?= htmlspecialchars((string)($_SESSION['csrf_token'] ?? ''), ENT_QUOTES, 'UTF-8') ?>"><button type="submit" class="link-button"><?= t('admin_logout') ?></button></form><?php endif; ?>
+        <?php if (getenv('MIKANBOX_DESKTOP_READY') === false && !$deviceMode && !($migrateUntil && mikanBoxCurrentDevice())): ?><form method="post" action="<?= htmlspecialchars(basename(__FILE__), ENT_QUOTES, 'UTF-8') ?>" style="display:inline;margin:0;"><input type="hidden" name="logout_action" value="1"><input type="hidden" name="csrf_token" value="<?= htmlspecialchars((string)($_SESSION['csrf_token'] ?? ''), ENT_QUOTES, 'UTF-8') ?>"><button type="submit" class="link-button"><?= t('admin_logout') ?></button></form><?php endif; ?>
     </div>
     <?php if (mikanBoxCliServerWithoutRouter()): ?><p class="admin-alert" role="alert"><?= htmlspecialchars(t('warn_cli_server_no_router'), ENT_QUOTES, 'UTF-8') ?></p><?php endif; ?>
     <?php if (($mbDataProbe = mikanBoxDataProtectionProbe()) !== null): ?><p class="admin-alert" id="data-protection-alert" role="alert" hidden data-probe="<?= htmlspecialchars($mbDataProbe, ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars(t('warn_data_dir_readable'), ENT_QUOTES, 'UTF-8') ?></p><?php endif; ?>

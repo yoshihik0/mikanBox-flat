@@ -2,7 +2,7 @@ import io,zipfile
 import tempfile,pathlib,shutil,subprocess,socket,time,json,urllib.request,urllib.parse,urllib.error,http.cookiejar,re,secrets,sqlite3
 ROOT=pathlib.Path(__file__).resolve().parents[2]; PHP=shutil.which('php')
 PROJECT=pathlib.Path(__file__).resolve().parents[1]
-REPOSITORIES=[('sqlite' if (PROJECT/'mikanBox/lib/device-auth.php').exists() else 'flat',PROJECT)] if (PROJECT/'mikanBox/config.php').exists() else [(edition,ROOT/('mikanBox-'+edition)) for edition in ['flat','sqlite']]
+REPOSITORIES=[('sqlite' if (PROJECT/'mikanBox/views/device-accounts.php').exists() else 'flat',PROJECT)] if (PROJECT/'mikanBox/config.php').exists() else [(edition,ROOT/('mikanBox-'+edition)) for edition in ['flat','sqlite']]
 class Browser:
  def __init__(self): self.jar=http.cookiejar.CookieJar(); self.op=urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.jar))
  def req(self,url,data=None,headers=None):

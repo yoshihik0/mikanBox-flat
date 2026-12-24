@@ -96,8 +96,8 @@ function mbv_render(string $id, ?array $override = null): ?string {
 
 // ---------------------------------------------------------------- ログインの確認（管理画面と同じセッション）
 $S = $GLOBALS['mikanbox_settings'] ?? [];
-// flat版は設定にパスワードがあること、SQLite版（端末認証）は管理画面と同じログイン済みのセッションであること
-$hasAccount = function_exists('getPreviewToken') ? true : !empty($S['password_hash']);
+// flat版は設定にパスワードがあるか端末認証が有効なこと、SQLite版は管理画面と同じログイン済みのセッションであること
+$hasAccount = function_exists('getPreviewToken') ? true : (!empty($S['password_hash']) || (function_exists('mikanBoxDeviceMode') && mikanBoxDeviceMode($S)));
 $loggedIn = (($_SESSION['admin_logged_in'] ?? false) === true) && $hasAccount;
 $isApi = isset($_GET['api']);
 if (!$loggedIn) {

@@ -3,7 +3,7 @@ if (PHP_SAPI !== 'cli' && isset($_SERVER['SCRIPT_FILENAME']) && realpath($_SERVE
 // ==========================================
 // mikanBox Basic Settings
 // ==========================================
-define('MIKANBOX_VERSION', '2.32.2');
+define('MIKANBOX_VERSION', '2.33.0');
 if (!defined('CORE_DIR')) define('CORE_DIR', __DIR__);
 
 // Site-specific options survive self-updates because local-config.php is not
@@ -103,8 +103,25 @@ define('SITE_NAME', $GLOBALS['mikanbox_settings']['site_name'] ?? 'mikanBox');
 // Reset/new installations must never inherit authenticated access.
 $currentPasswordHash = (string)($GLOBALS['mikanbox_settings']['password_hash'] ?? '');
 $GLOBALS['mikanbox_initial_password_hash'] = $currentPasswordHash;
-if ($currentPasswordHash === '' || (($_SESSION['admin_logged_in'] ?? false) === true
-    && !hash_equals(hash('sha256', $currentPasswordHash), (string)($_SESSION['mikanbox_password_fingerprint'] ?? '')))) {
+require_once __DIR__ . '/lib/device-auth.php';
+// A move to device sign-in that has run out of time: the password no longer works (admin.php saves).
+if ($currentPasswordHash !== '' && mikanBoxDeviceApplyDeadline($GLOBALS['mikanbox_settings'])) $currentPasswordHash = '';
+$deviceMoving = mikanBoxDeviceMigrationUntil($currentPasswordHash) > 0;
+if ($currentPasswordHash === '') {
+    // No password: either the site signs in with registered devices (the cookie decides), or
+    // nothing is set up yet.
+    if (mikanBoxDeviceMode()) mikanBoxDeviceLogin();
+    else mikanBoxClearAuthentication();
+} elseif ($deviceMoving && mikanBoxCurrentDevice()) {
+    // During the move a registered browser is signed in by its cookie, as the password would.
+    mikanBoxEnsureSession();
+    $_SESSION['admin_logged_in'] = true;
+    $_SESSION['mikanbox_password_fingerprint'] = hash('sha256', $currentPasswordHash);
+    $_SESSION['mikanbox_by_device'] = true;
+} elseif (($_SESSION['admin_logged_in'] ?? false) === true && !empty($_SESSION['mikanbox_by_device'])) {
+    mikanBoxClearAuthentication(); // that device was stopped
+} elseif (($_SESSION['admin_logged_in'] ?? false) === true
+    && !hash_equals(hash('sha256', $currentPasswordHash), (string)($_SESSION['mikanbox_password_fingerprint'] ?? ''))) {
     mikanBoxClearAuthentication();
 }
 

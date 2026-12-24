@@ -66,7 +66,7 @@ A third edition, **🍊mikanBox Cloud** (under development), runs on Cloudflare 
 | Requirements | PHP 8.0+ only | PHP 8.0+ + SQLite3 extension (standard on most hosting providers) |
 | Approval workflow & preview share URL | − | ○ |
 | Revision history & restore to a previous version | − | ○ |
-| Sign-in | Password | Registered devices (no password) |
+| Sign-in | Password (default) or registered devices | Registered devices (no password) |
 | Keyword search box in the admin panel | − | ○ |
 
 > [!TIP]

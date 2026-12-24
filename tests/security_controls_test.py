@@ -7,7 +7,7 @@ ROOT=Path(__file__).resolve().parents[2]
 PHP=shutil.which('php')
 checks=0
 PROJECT=Path(__file__).resolve().parents[1]
-REPOSITORIES=[('sqlite' if (PROJECT/'mikanBox/lib/device-auth.php').exists() else 'flat',PROJECT)] if (PROJECT/'mikanBox/config.php').exists() else [(edition,ROOT/('mikanBox-'+edition)) for edition in ['flat','sqlite']]
+REPOSITORIES=[('sqlite' if (PROJECT/'mikanBox/views/device-accounts.php').exists() else 'flat',PROJECT)] if (PROJECT/'mikanBox/config.php').exists() else [(edition,ROOT/('mikanBox-'+edition)) for edition in ['flat','sqlite']]
 
 def check(value, label):
     global checks
