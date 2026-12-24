@@ -681,7 +681,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_action'])) {
         // Shared logic for saving settings (Fix #8)
         if ($_POST['save_action'] === 'save_settings') {
             if (!empty($_POST['new_password'])) {
-                if (!password_verify($_POST['current_password'] ?? '', $passwordHash)) {
+                // While moving to devices the password cannot change (a screen opened earlier may
+                // still show the field): the device list belongs to the password the move began with.
+                if ($migrateUntil) {
+                    $message = t('err_auth_migrating_password');
+                    $passwordSaveFailed = true;
+                    goto skip_post_actions;
+                } elseif (!password_verify($_POST['current_password'] ?? '', $passwordHash)) {
                     $message = t('err_current_password');
                     $passwordSaveFailed = true;
                     goto skip_post_actions;
@@ -779,11 +785,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_action'])) {
         try {
             if (!$migrateUntil) {
                 // nothing to do
+            } elseif ($action !== 'register_device' && ($currentDevice['via'] ?? '') !== 'setup') {
+                // Finishing and cancelling belong to the device that started the move.
+                $message = t('err_auth_migrate_first_device');
             } elseif ($action === 'register_device' && !$currentDevice) {
                 $ok = mikanBoxDeviceRegisterHere(mikanBoxDeviceAutoName());
                 if ($ok) $message = t('msg_auth_device_registered');
-            } elseif ($action === 'finish_migration' && $currentDevice) {
-                // Only from a registered browser: it is the one that stays signed in.
+            } elseif ($action === 'finish_migration') {
                 $settings['password_hash'] = '';
                 if (saveSettings($settings)) {
                     $ok = true;

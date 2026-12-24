@@ -134,7 +134,14 @@ with tempfile.TemporaryDirectory(prefix='mikanbox-flat-device-') as td:
         _, result = h.ajax({'save_action': 'register_device'})
         check(result['success'] and len(store(site)['devices']) == 2, 'register with the password session')
         page = h.request('/mikanBox/admin.php?view=site')[1]
-        check('value="finish_migration"' in page and 'value="device_code_create"' not in page, 'registered: list and finish')
+        check('value="finish_migration"' not in page and 'value="cancel_migration"' not in page and 'value="device_code_create"' not in page, 'an added device: list only')
+        for action in ('finish_migration', 'cancel_migration'):
+            _, result = h.ajax({'save_action': action})
+            check(not result['success'] and settings(site)['password_hash'] and len(store(site)['devices']) == 2, f'an added device cannot {action}')
+        check('value="finish_migration"' in a.request('/mikanBox/admin.php?view=site')[1], 'the first device can finish')
+        before = settings(site)['password_hash']
+        h.ajax({'save_action': 'save_settings', 'current_password': password, 'new_password': password2})
+        check(settings(site)['password_hash'] == before, 'no password change during the move')
         h.cookies = {k: v for k, v in h.cookies.items() if k.startswith('mikanBoxDevice')}
         check(h.signed_in(), 'a registered browser signs in by its cookie during the move')
         _, result = a.ajax({'save_action': 'device_revoke', 'device_id': next(i for i, d in store(site)['devices'].items() if d['via'] == 'password')})

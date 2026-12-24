@@ -42,20 +42,24 @@ $switchSummary = static function (string $label) use ($switchSummaryStyle, $e): 
                             $deviceRefresh = '#password';
                             require __DIR__ . '/device-accounts-body.php';
                             ?>
-                            <form method="post" data-ajax data-refresh="#password"<?= $askFirst('auth_confirm_finish') ?> style="margin-top: 20px;">
-                                <?= csrfField() ?><input type="hidden" name="save_action" value="finish_migration">
-                                <button type="submit" class="btn btn-blue btn-small"><?= $e(t('auth_migrate_finish')) ?></button>
-                            </form>
                         <?php else: ?>
                             <form method="post" data-ajax data-refresh="#password">
                                 <?= csrfField() ?><input type="hidden" name="save_action" value="register_device">
                                 <button type="submit" class="btn btn-blue btn-small"><?= getIcon('add') ?> <?= $e(t('auth_register_this')) ?></button>
                             </form>
                         <?php endif; ?>
-                        <form method="post" data-ajax data-refresh="#password"<?= $askFirst('auth_confirm_cancel') ?> style="margin-top: 12px;">
-                            <?= csrfField() ?><input type="hidden" name="save_action" value="cancel_migration">
-                            <button type="submit" class="btn btn-gray btn-small"><?= $e(t('auth_migrate_cancel')) ?></button>
-                        </form>
+                        <?php if (($me['via'] ?? '') === 'setup'): ?>
+                            <form method="post" data-ajax data-refresh="#password"<?= $askFirst('auth_confirm_finish') ?> style="margin-top: 20px;">
+                                <?= csrfField() ?><input type="hidden" name="save_action" value="finish_migration">
+                                <button type="submit" class="btn btn-blue btn-small"><?= $e(t('auth_migrate_finish')) ?></button>
+                            </form>
+                            <form method="post" data-ajax data-refresh="#password"<?= $askFirst('auth_confirm_cancel') ?> style="margin-top: 12px;">
+                                <?= csrfField() ?><input type="hidden" name="save_action" value="cancel_migration">
+                                <button type="submit" class="btn btn-gray btn-small"><?= $e(t('auth_migrate_cancel')) ?></button>
+                            </form>
+                        <?php else: ?>
+                            <p class="sub-text"><?= $e(t('auth_migrate_first_device')) ?></p>
+                        <?php endif; ?>
                     <?php elseif (!$authDevices): ?>
                         <form method="post">
                             <?php require __DIR__ . '/site-sections/password-account.php'; ?>
