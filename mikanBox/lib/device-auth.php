@@ -303,12 +303,20 @@ function mikanBoxDeviceRevoke(array $actor, string $id): void {
     if ($id !== $actor['id'] && mikanBoxDeviceOnProbation($actor)) {
         throw new RuntimeException(t('err_device_probation', MIKANBOX_DEVICE_PROBATION_DAYS));
     }
-    $stopped = mikanBoxDeviceUpdate(function (array &$store) use ($id) {
+    $keptFirst = false;
+    $stopped = mikanBoxDeviceUpdate(function (array &$store) use ($actor, $id, &$keptFirst) {
         if (!isset($store['devices'][$id])) return false;
+        // While moving from the password, the device that started the move is its owner's: only
+        // it may stop itself. Otherwise someone who learned the password could take the move over.
+        if ((int)$store['migrate_until'] > 0 && $id !== $actor['id'] && ($store['devices'][$id]['via'] ?? '') === 'setup') {
+            $keptFirst = true;
+            return false;
+        }
         unset($store['devices'][$id]);
         $store['codes'] = array_filter($store['codes'], static fn($c) => $c['created_by'] !== $id);
         return true;
     });
+    if ($keptFirst) throw new RuntimeException(t('err_auth_migrate_keep_first'));
     if ($stopped) mikanBoxAudit('device_revoked', ['target' => $id]);
 }
 

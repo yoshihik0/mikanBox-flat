@@ -785,8 +785,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_action'])) {
         try {
             if (!$migrateUntil) {
                 // nothing to do
-            } elseif ($action !== 'register_device' && ($currentDevice['via'] ?? '') !== 'setup') {
-                // Finishing and cancelling belong to the device that started the move.
+            } elseif ($action === 'finish_migration' && ($currentDevice['via'] ?? '') !== 'setup') {
+                // Finishing belongs to the device that started the move.
                 $message = t('err_auth_migrate_first_device');
             } elseif ($action === 'register_device' && !$currentDevice) {
                 $ok = mikanBoxDeviceRegisterHere(mikanBoxDeviceAutoName());
@@ -803,6 +803,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_action'])) {
                     $message = t('err_save_failed');
                 }
             } elseif ($action === 'cancel_migration') {
+                // The starting device just cancels. Any other signed-in browser proves it knows the
+                // password, which is all cancelling gives back (and the way out if that device is lost).
+                if (($currentDevice['via'] ?? '') !== 'setup') {
+                    $rateLimitId = getClientIp() . '|login';
+                    if (($wait = mikanBoxLoginAttemptStart($rateLimitId)) > 0) {
+                        mikanBoxAdminDone('admin.php?view=site#password', t('err_rate_limited', (int)ceil($wait / 60)), [], false);
+                    }
+                    if (!password_verify((string)($_POST['current_password'] ?? ''), $passwordHash)) {
+                        recordLoginFailure($rateLimitId);
+                        mikanBoxAdminDone('admin.php?view=site#password', t('err_current_password'), [], false);
+                    }
+                    clearLoginAttempts($rateLimitId);
+                }
                 mikanBoxDeviceDisable();
                 mikanBoxDeviceClearCookie();
                 $_SESSION['mikanbox_password_fingerprint'] = hash('sha256', $settings['password_hash']);

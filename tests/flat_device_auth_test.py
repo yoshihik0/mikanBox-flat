@@ -134,11 +134,18 @@ with tempfile.TemporaryDirectory(prefix='mikanbox-flat-device-') as td:
         _, result = h.ajax({'save_action': 'register_device'})
         check(result['success'] and len(store(site)['devices']) == 2, 'register with the password session')
         page = h.request('/mikanBox/admin.php?view=site')[1]
-        check('value="finish_migration"' not in page and 'value="cancel_migration"' not in page and 'value="device_code_create"' not in page, 'an added device: list only')
+        check('value="finish_migration"' not in page and 'value="cancel_migration"' in page and 'value="device_code_create"' not in page, 'an added device: list only')
         for action in ('finish_migration', 'cancel_migration'):
             _, result = h.ajax({'save_action': action})
             check(not result['success'] and settings(site)['password_hash'] and len(store(site)['devices']) == 2, f'an added device cannot {action}')
         check('value="finish_migration"' in a.request('/mikanBox/admin.php?view=site')[1], 'the first device can finish')
+        # Past its 3 days an added device still cannot stop the device that started the move.
+        first = next(i for i, d in store(site)['devices'].items() if d['via'] == 'setup')
+        php(site, 'mikanBoxDeviceUpdate(function(&$s){foreach($s["devices"] as &$d) if($d["via"]==="password") $d["created_at"]-=4*86400;});')
+        _, result = h.ajax({'save_action': 'device_revoke', 'device_id': first})
+        check(not result['success'] and first in store(site)['devices'], 'the starting device cannot be stopped by others')
+        _, result = h.ajax({'save_action': 'cancel_migration', 'current_password': 'wrong-password'})
+        check(not result['success'] and len(store(site)['devices']) == 2, 'cancel from another device needs the right password')
         before = settings(site)['password_hash']
         h.ajax({'save_action': 'save_settings', 'current_password': password, 'new_password': password2})
         check(settings(site)['password_hash'] == before, 'no password change during the move')
@@ -223,6 +230,13 @@ with tempfile.TemporaryDirectory(prefix='mikanbox-flat-device-') as td:
         check(store(site)['devices'] == [], 'the old device list is dropped at password sign-in')
 
         # An unreadable device list fails closed.
+        # Cancel from a browser that never registered, proving the password (starting device lost).
+        d.ajax({'save_action': 'switch_to_device', 'current_password': password2})
+        j = Client(port, 'www.example.test')
+        j.request('/mikanBox/admin.php', {'login_action': 'login', 'password': password2})
+        _, result = j.ajax({'save_action': 'cancel_migration', 'current_password': password2})
+        check(result['success'] and store(site)['devices'] == [] and settings(site)['password_hash'], 'cancel with the password')
+
         # Cancel a move: password only again.
         _, result = d.ajax({'save_action': 'switch_to_device', 'current_password': password2})
         _, result = d.ajax({'save_action': 'cancel_migration'})

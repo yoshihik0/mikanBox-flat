@@ -38,6 +38,7 @@ $switchSummary = static function (string $label) use ($switchSummaryStyle, $e): 
                             <?php
                             $multiUser = false;
                             $deviceListOnly = true;
+                            $protectStartingDevice = true;
                             $usersList = [['username' => '', 'display_name' => '']];
                             $deviceRefresh = '#password';
                             require __DIR__ . '/device-accounts-body.php';
@@ -59,6 +60,14 @@ $switchSummary = static function (string $label) use ($switchSummaryStyle, $e): 
                             </form>
                         <?php else: ?>
                             <p class="sub-text"><?= $e(t('auth_migrate_first_device')) ?></p>
+                            <form method="post" data-ajax data-refresh="#password"<?= $askFirst('auth_confirm_cancel') ?>>
+                                <?= csrfField() ?><input type="hidden" name="save_action" value="cancel_migration">
+                                <div class="form-group">
+                                    <label><?= $e(t('label_current_password')) ?></label>
+                                    <input type="password" required name="current_password" autocomplete="current-password" style="max-width:300px;">
+                                </div>
+                                <button type="submit" class="btn btn-gray btn-small"><?= $e(t('auth_migrate_cancel')) ?></button>
+                            </form>
                         <?php endif; ?>
                     <?php elseif (!$authDevices): ?>
                         <form method="post">

@@ -4,6 +4,7 @@ defined('MIKANBOX') or die();
 // SQLite includes it from views/device-accounts.php, flat from views/auth-section.php.
 // Wording and structure follow mikanBox-cloud's "Devices and users" section.
 // $deviceListOnly (flat, while moving to devices): the list without the rest.
+// $protectStartingDevice (flat, same time): no stop button for the device that started the move.
 // Expects: $multiUser, $usersList (flat: one entry with username ''), $deviceRefresh.
 $me = mikanBoxCurrentDevice();
 $e = static fn($value) => htmlspecialchars((string)$value, ENT_QUOTES, 'UTF-8');
@@ -73,7 +74,7 @@ $boxBodyStyle = 'padding: 15px; border-top: 1px solid #e2e8f0; background: #fff;
                                                         <td><?= $e($when($d['last_used_at'])) ?></td>
                                                         <td><?= $e($when($d['expires_at'])) ?></td>
                                                         <td class="account-actions">
-                                                            <?php if ($isMe || !$probation): ?>
+                                                            <?php if ($isMe || (!$probation && !(!empty($protectStartingDevice) && ($d['via'] ?? '') === 'setup'))): ?>
                                                                 <form method="post" class="inline" data-ajax data-refresh="<?= $deviceRefresh ?>" data-confirm="<?= $e($isMe ? t('device_confirm_stop_self') : t('device_confirm_stop_other')) ?>" data-confirm-ok="<?= $e(t('btn_ok')) ?>">
                                                                     <?= csrfField() ?>
                                                                     <input type="hidden" name="save_action" value="device_revoke">
